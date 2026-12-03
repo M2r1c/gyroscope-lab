@@ -147,6 +147,7 @@ table.t td:last-child, table.t th:last-child { text-align: right; font-variant-n
 .showbtns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .tog { border: 1px solid #8a96a3; background: #fff; color: var(--muted); border-radius: 7px; padding: 7px 4px; font-size: 14px; font-weight: 700; cursor: pointer; }
 .tog.on { background: #cfe2fa; border-color: var(--accent); color: #0d4fa8; }
+.tog:disabled { opacity: 0.45; cursor: not-allowed; }
 .tog:focus-visible { outline: 2px solid var(--accent); }
 .rot-h { position: absolute; z-index: 5; transform: translate(-50%, -50%); color: #6b7480; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; text-align: center; padding: 2px; border-radius: 8px; }
 .rot-h svg { display: block; width: 46px; height: 32px; margin: 0 auto; filter: drop-shadow(0 1px 1px rgba(255, 255, 255, 0.9)); }
@@ -1078,7 +1079,8 @@ function sideForce(n, F) { const x = [1, 0, 0]; let d = V.sub(x, V.mul(n, V.dot(
   // 船的轉動慣量算進「被船帶著一起轉的水」，所以比空船大；水的阻力讓船轉一下就慢下來
   // 水對慢慢轉的船阻力很小（cw 小），轉盤又一直受到一點空氣阻力，馬達得一直推轉盤，
   // 反作用力也一直推船，所以實際的船會一直慢慢轉，不會停（跟實體實驗一致）
-  const sim = new BoatSpin({ Ir: 4.6e-6, Ib: 1.9e-3, tauStall: 1.0e-2, w0: 600, b: 2e-7, cAir: 1e-7, cw: 2e-4 });
+  const BEARING = 1e-5; // 馬達軸承摩擦：我們的馬達摩擦大，關掉後轉盤很快就停
+  const sim = new BoatSpin({ Ir: 4.6e-6, Ib: 1.9e-3, tauStall: 1.0e-2, w0: 600, b: BEARING, cAir: 1e-7, cw: 5e-5 });
   const st = { vis: 0, arrows: true, brake: false };
   const LREF = 0.008;
   const rad = $('#bRad');
@@ -1110,7 +1112,8 @@ function sideForce(n, F) { const x = [1, 0, 0]; let d = V.sub(x, V.mul(n, V.dot(
   // 轉盤方向：順時針（從上面看）= 角動量朝下
   const cwB = $('#bCW'), ccwB = $('#bCCW');
   const setDir = d => { sim.p.dir = d; cwB.classList.toggle('on', d === -1); ccwB.classList.toggle('on', d === 1); };
-  cwB.onclick = () => setDir(-1); ccwB.onclick = () => setDir(1);
+  const dirLocked = () => sim.motor || Math.abs(sim.wr - sim.psid) * 30 / Math.PI > 20; // 馬達開著或轉盤還在轉（> 20 rpm）就不能切換
+  cwB.onclick = () => { if (!dirLocked()) setDir(-1); }; ccwB.onclick = () => { if (!dirLocked()) setDir(1); };
   const wOn = $('#bWaterOn'), wOff = $('#bWaterOff');
   const setWater = on => { sim.p.water = on; sim.p.cAir = on ? 1e-7 : 0; wOn.classList.toggle('on', on); wOff.classList.toggle('on', !on); };
   const restart = () => { sim.reset(); st.vis = 0; setBrake(false); paintPower(); };
@@ -1125,7 +1128,7 @@ function sideForce(n, F) { const x = [1, 0, 0]; let d = V.sub(x, V.mul(n, V.dot(
   v.reset = () => { sim.reset(); st.vis = 0; boat.rotation.y = 0; setBrake(false); rad.value = 3; setRad(); mass.value = 500; setMass(); setWater(true); setDir(-1); paintPower(); };
   v.step = dt => {
     const sdt = dt * v.speed;
-    sim.p.b = st.brake ? 3e-3 : 2e-7;
+    sim.p.b = st.brake ? 3e-3 : BEARING;
     const N = Math.max(1, Math.round(sdt / 0.0005)); for (let k = 0; k < N; k++) sim.step(sdt / N);
     if (![sim.wr, sim.psid, sim.psi].every(Number.isFinite)) sim.reset();
     // 轉盤畫面上的轉速：太快會看不出在轉，最多畫 26 rad/s（方向正確）
@@ -1143,6 +1146,8 @@ function sideForce(n, F) { const x = [1, 0, 0]; let d = V.sub(x, V.mul(n, V.dot(
     arrB.set(oB, sim.Lb >= 0 ? up : down, st.arrows ? lb : 0);
     const lab = (el, arr, o, L, l) => { if (!arr.visible) { el.style.display = 'none'; return; } placeLabel(el, o.clone().add(new THREE.Vector3(0, (L >= 0 ? 1 : -1) * (l + 1.2), 0)), camera, w, h); };
     lab(labR, arrR, oR, sim.Lr, lr); lab(labB, arrB, oB, sim.Lb, lb);
+    const lock = dirLocked(); // 轉動中把方向按鈕鎖住
+    if (cwB.disabled !== lock) { cwB.disabled = ccwB.disabled = lock; cwB.title = ccwB.title = lock ? '先關馬達，等轉盤停下來才能換方向' : ''; }
     const now = performance.now(); if (now - rd < 100) return; rd = now;
     const rr = Math.round((sim.wr - sim.psid) * 30 / Math.PI); $('#bRpmR').textContent = Math.abs(rr) + ' rpm' + (rr > 0 ? ' ↺' : rr < 0 ? ' ↻' : ''); // 相對船（坐在船上看到的），不顯示負號、改用方向符號
     const rb = sim.psid * 30 / Math.PI; $('#bRpmB').textContent = Math.abs(rb).toFixed(1) + ' rpm' + (rb > 0.05 ? ' ↺' : rb < -0.05 ? ' ↻' : '');
