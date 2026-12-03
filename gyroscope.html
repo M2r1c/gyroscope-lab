@@ -268,7 +268,7 @@ table.t td:last-child, table.t th:last-child { text-align: right; font-variant-n
   <div class="dock">
     <div class="pbox">
       <h3>馬達</h3>
-      <div class="row"><button class="btn" id="bPower">馬達：關</button><button class="btn" id="bBrake" title="按住不放：用手抓住轉盤">抓住轉盤</button></div>
+      <div class="row"><button class="btn" id="bPower">馬達：關</button><button class="btn" id="bBrake" title="按一下抓住轉盤，再按一下放開">抓住轉盤</button></div>
       <div class="showbtns" style="grid-template-columns:1fr 1fr;margin-top:8px">
         <button class="tog on" id="bCW">轉盤順時針 ↻</button>
         <button class="tog" id="bCCW">轉盤逆時針 ↺</button>
@@ -1098,14 +1098,15 @@ function sideForce(n, F) { const x = [1, 0, 0]; let d = V.sub(x, V.mul(n, V.dot(
   mass.oninput = setMass;
   $$('[data-step]', v.sec).forEach(b => b.onclick = () => { const el = $('#' + b.dataset.for); el.value = +el.value + +b.dataset.step; if (el === mass) setMass(); else setRad(); });
   const power = $('#bPower'), paintPower = () => { power.classList.toggle('on', sim.motor); power.textContent = sim.motor ? '馬達：開' : '馬達：關'; };
-  power.onclick = () => { sim.motor = !sim.motor; paintPower(); };
+  power.onclick = () => { sim.motor = !sim.motor; if (sim.motor && st.brake) setBrake(false); paintPower(); }; // 開馬達時自動放開轉盤
   // 抓住轉盤：按住時轉盤和船之間摩擦變很大
   const brake = $('#bBrake');
-  const setBrake = on => { st.brake = on; brake.classList.toggle('held', on); if (on && sim.motor) { sim.motor = false; paintPower(); } };
-  brake.addEventListener('pointerdown', e => { e.preventDefault(); try { brake.setPointerCapture(e.pointerId); } catch (_) {} setBrake(true); });
-  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => brake.addEventListener(t, () => setBrake(false)));
-  brake.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setBrake(true); } });
-  brake.addEventListener('keyup', () => setBrake(false));
+  // 抓住轉盤：按一下抓住（一直抓著，轉盤固定在船上），再按一下放開。抓住時會順便關馬達
+  const setBrake = on => {
+    st.brake = on; brake.classList.toggle('on', on); brake.textContent = on ? '放開轉盤' : '抓住轉盤';
+    if (on && sim.motor) { sim.motor = false; paintPower(); }
+  };
+  brake.onclick = () => setBrake(!st.brake);
   // 轉盤方向：順時針（從上面看）= 角動量朝下
   const cwB = $('#bCW'), ccwB = $('#bCCW');
   const setDir = d => { sim.p.dir = d; cwB.classList.toggle('on', d === -1); ccwB.classList.toggle('on', d === 1); };
